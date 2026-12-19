@@ -58,6 +58,28 @@ def has_full_chart_access(user: Union[User, AnonymousUser]) -> bool:
 
 logger = logging.getLogger(__name__)
 
+# queryset methods that write or take raw SQL; the modifiers run on every chart view
+FORBIDDEN_QUERYSET_MODIFIERS = frozenset(
+    {
+        "bulk_create",
+        "bulk_update",
+        "create",
+        "delete",
+        "extra",
+        "get_or_create",
+        "raw",
+        "select_for_update",
+        "update",
+        "update_or_create",
+    }
+)
+
+
+def check_queryset_modifier(method_name: str) -> None:
+    if method_name.startswith("_") or method_name in FORBIDDEN_QUERYSET_MODIFIERS:
+        raise ValueError(f"Queryset modifier {method_name!r} is not allowed.")
+
+
 operation = (
     ("Count", "Count"),
     ("Sum", "Sum"),
@@ -465,10 +487,12 @@ class DashboardStats(models.Model):
         return apps.get_model(self.model_app_name, self.model_name)
 
     def get_queryset(self):
-        qs = self.get_model().objects
+        # a queryset, not the manager: manager-only methods like create_user stay out of reach
+        qs = self.get_model().objects.all()
         if self.queryset_modifiers:
             for modifier in self.queryset_modifiers:
                 method_name = list(modifier.keys())[0]
+                check_queryset_modifier(method_name)
                 method_args = modifier[method_name]
                 if isinstance(method_args, dict):
                     qs = getattr(qs, method_name)(**method_args)
@@ -498,6 +522,14 @@ class DashboardStats(models.Model):
             errors["model_name"] = str(e)
 
         try:
+            for modifier in self.queryset_modifiers or []:
+                check_queryset_modifier(list(modifier.keys())[0])
+        except ValueError as e:
+            errors["queryset_modifiers"] = str(e)
+            # the checks below run the modifiers
+            raise ValidationError(errors)
+
+        try:
             for operation in self.get_operations_list():
                 if model and operation:
                     self.get_operation_field(operation)
@@ -524,6 +556,10 @@ class DashboardStats(models.Model):
             *(self.allowed_type_operation_field_name or []),
             self.type_operation_field_name or "Count",
         ]
+
+    def get_allowed_chart_types(self) -> List[str]:
+        """The chart types a request may choose: the offered ones and the default."""
+        return [*(self.allowed_chart_types or []), self.default_chart_type]
 
     def get_operations_list(self):
         if self.operation_field_name:
@@ -1232,6 +1268,11 @@ class CriteriaToStatsM2M(models.Model):
                 # relative to the chart's own model, the related model knows
                 # only the last segment of it
                 order_field_name = field_name
+                viewer_field_name = (
+                    self.stats.user_field_name
+                    if user is not None and self.stats.is_limited_to_user(user)
+                    else None
+                )
                 if self.choices_based_on_time_range:
                     choices_queryset = self.stats.get_queryset()
                     if queryset_filter:
@@ -1248,6 +1289,14 @@ class CriteriaToStatsM2M(models.Model):
                         field_name,
                         flat=True,
                     ).distinct()
+                elif viewer_field_name:
+                    # the related table holds the values of other users too
+                    choices_queryset = (
+                        self.stats.get_queryset()
+                        .filter(**{viewer_field_name: user})
+                        .values_list(field_name, flat=True)
+                        .distinct()
+                    )
                 else:
                     # Obtain the related model and the target field dynamically from the field_name
                     related_model, related_field_name = self.get_related_model_and_field(field_name)
@@ -1259,14 +1308,13 @@ class CriteriaToStatsM2M(models.Model):
                     ).distinct()
 
                 if count_limit:
-                    choices_queryset = (
-                        self.stats.get_queryset()
-                        .values_list(
-                            field_name,
-                            flat=True,
-                        )
-                        .distinct()
-                    )
+                    choices_queryset = self.stats.get_queryset()
+                    if viewer_field_name:
+                        choices_queryset = choices_queryset.filter(**{viewer_field_name: user})
+                    choices_queryset = choices_queryset.values_list(
+                        field_name,
+                        flat=True,
+                    ).distinct()
                     choices_queryset = choices_queryset.annotate(
                         f_count=self.stats.get_operation(operation_choice, operation_field_choice),
                     ).order_by(
