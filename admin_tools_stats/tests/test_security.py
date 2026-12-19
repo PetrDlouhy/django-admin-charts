@@ -90,8 +90,8 @@ class ChartTypeGuardTests(BaseUserAuthenticatedClient):
         super().setUp()
 
     def tearDown(self):
-        if hasattr(admin_tools_stats, "chart_type_probe"):
-            del admin_tools_stats.chart_type_probe
+        vars(admin_tools_stats).pop("chart_type_probe", None)
+        super().tearDown()
 
     @override_settings(USE_TZ=True, TIME_ZONE="UTC")
     def test_an_expression_is_not_evaluated(self):
