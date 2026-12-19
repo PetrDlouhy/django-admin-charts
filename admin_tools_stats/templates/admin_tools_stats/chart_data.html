@@ -1,8 +1,4 @@
 {% load nvd3_tags %}
-{% if request.GET.debug %}
-{# If &debug=True is added to URL show the page as HTML to enable django-debug-toolbar (if installed) #}
-<html><body><pre>
-{% endif %}
 {% if error %}
 chartShowServerError('{{ graph_key|escapejs }}', '{{ graph_title|escapejs }}', '{{ error|escapejs }}');
 {% elif values %}
@@ -20,7 +16,4 @@ function loadChartScript(){
    });
 };
 loadChartScript();
-{% endif %}
-{% if request.GET.debug %}
-</pre></body></html>
 {% endif %}

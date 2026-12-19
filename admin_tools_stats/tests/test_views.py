@@ -581,7 +581,6 @@ class SuperuserViewsTests(BaseSuperuserAuthenticatedClient):
         url += "&select_box_interval=days"
         url += "&select_box_chart_type=discreteBarChart"
         url += "&select_box_multiple_series=5"
-        url += "&debug=True"
         response = self.client.get(url)
         self.assertContains(response, ('"key": "Inactive"'))
         self.assertContains(response, ('"key": "Active"'))
@@ -1347,7 +1346,7 @@ class CSVFormulaInjectionTests(BaseSuperuserAuthenticatedClient):
     """No CSV cell a request or the chart data controls can start a formula.
 
     The CSV echoes every extra query parameter (name and value), the requested
-    chart type and operation, and the divide-series labels taken from the
+    operation, and the divide-series labels taken from the
     data: a link like ``?note==HYPERLINK(...)`` handed to a staff member put a
     live formula into their spreadsheet.
     """
@@ -1380,7 +1379,7 @@ class CSVFormulaInjectionTests(BaseSuperuserAuthenticatedClient):
                 "time_since": "2010-10-10",
                 "time_until": "2010-10-10",
                 "select_box_interval": "days",
-                "select_box_chart_type": "@SUM(1)",
+                "select_box_chart_type": "discreteBarChart",
                 "select_box_multiple_series": m2m.pk,
                 "note": '=HYPERLINK("https://attacker.test","x")',
                 "+cmd": "-1+1",
@@ -1392,7 +1391,6 @@ class CSVFormulaInjectionTests(BaseSuperuserAuthenticatedClient):
         self.assertEqual(response.status_code, 200)
         labels, values, header, data = csv_rows(response)
         settings = dict(zip(labels, values))
-        self.assertEqual(settings["Chart Type"], "'@SUM(1)")
         self.assertEqual(settings["note"], '\'=HYPERLINK("https://attacker.test","x")')
         self.assertEqual(settings["'+cmd"], "'-1+1")
         self.assertEqual(header, ["Date", "'=1+2"])

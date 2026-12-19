@@ -4,7 +4,42 @@ Changelog
 1.9.1 (unreleased)
 ------------------
 
-* Nothing changed yet.
+Security
+~~~~~~~~
+
+* **the chart type no longer runs as Python on the server**: the chart data view
+  passed ``select_box_chart_type`` from the query string to django-nvd3, whose
+  ``load_chart`` calls ``eval()`` on it, so anyone allowed to see a chart's data -
+  any logged-in user for a ``show_to_users`` chart - could execute code on the
+  server. The views now accept only the chart's allowed chart types and its
+  default type; anything else is the normal in-chart error, or a ``400`` in CSV
+* **anonymous users no longer get the data of ``show_to_users`` charts**: the
+  chart data and CSV views let anyone through for such a chart, unlike the
+  analytics pages, which require login. They now refuse anonymous users (the
+  in-chart "no permission" message, ``403`` for CSV). Reported privately by
+  Nuryudi BREAKDOWN (bakayaroww)
+* **the chart data is served as ``application/javascript``**: as ``text/html``, a
+  series name from the database written as ``&lt;img onerror=...&gt;`` (which
+  python-nvd3 decodes into a live tag) ran as script for whoever opened the chart
+  data URL. ``?debug`` still answers an HTML page, now with the script as text
+* **nvd3 tooltips show series names as text**: nvd3 writes tooltip keys with
+  ``innerHTML``, so markup in a series name ran in the viewer's browser.
+  ``include_nvd3.html`` now loads ``admin_tools_stats/nvd3_tooltip_keys.js``, which
+  escapes them; a project overriding that template has to add the script itself
+* **queryset modifiers can no longer write or run raw SQL**: the modifiers are
+  called on every chart view and when the chart is saved, so ``update``,
+  ``delete``, ``create``, ``raw``, ``extra`` and the like (or a manager method
+  such as ``create_superuser``) let anyone allowed to edit charts change any data.
+  Such methods and names starting with ``_`` are rejected, and the modifiers are
+  called on a queryset instead of the manager - a custom method defined only on
+  the manager (not on its queryset) no longer works as a modifier
+* **a chart limited to the viewer's rows lists only the viewer's divide values**:
+  for a chart with ``user_field_name``, the divide choices came from the whole
+  related table (or, with a count limit, from everyone's rows), so the series
+  names showed other users' values
+* **a viewer without ``view_dashboardstats`` cannot request more than 10,000 time
+  buckets**: a range like hours over centuries made the server build and fill
+  millions of buckets
 
 
 1.9.0 (2026-10-16)

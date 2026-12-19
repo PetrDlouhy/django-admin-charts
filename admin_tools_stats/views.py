@@ -11,6 +11,8 @@ from django.contrib.auth.mixins import LoginRequiredMixin
 from django.contrib.auth.models import AnonymousUser, User
 from django.http import HttpRequest, HttpResponse
 from django.shortcuts import get_object_or_404
+from django.template.loader import render_to_string
+from django.utils.html import escape, format_html
 from django.views.generic import TemplateView, View
 
 from .models import (
@@ -27,6 +29,18 @@ logger = logging.getLogger(__name__)
 GENERIC_CHART_ERROR = "This chart could not be calculated. The error has been logged."
 
 CSV_FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
+
+# chart staff are not limited; a month of hours is ~720 points, 27 years of days ~10000
+MAX_USER_CHART_POINTS = 10000
+
+APPROXIMATE_INTERVAL_SECONDS = {
+    Interval.hours: 3600,
+    Interval.days: 86400,
+    Interval.weeks: 7 * 86400,
+    Interval.months: 30 * 86400,
+    Interval.quarters: 91 * 86400,
+    Interval.years: 365 * 86400,
+}
 
 
 class InvalidChartParameter(ValueError):
@@ -117,9 +131,9 @@ class ChartDataMixin:
     def check_chart_permission(
         self, dashboard_stats: DashboardStats, user: Union[User, AnonymousUser]
     ) -> bool:
-        return (
-            user.has_perm("admin_tools_stats.view_dashboardstats") or dashboard_stats.show_to_users
-        )
+        if has_full_chart_access(user):
+            return True
+        return user.is_authenticated and dashboard_stats.show_to_users
 
     def check_operation_field(self, request: HttpRequest, dashboard_stats: DashboardStats) -> None:
         """Reject an aggregation field the chart is not configured to expose.
@@ -140,6 +154,33 @@ class ChartDataMixin:
         if operation and operation not in dashboard_stats.get_allowed_operations():
             raise InvalidChartParameter(f"Operation {operation!r} is not offered by this chart.")
 
+    def check_chart_type(self, request: HttpRequest, dashboard_stats: DashboardStats) -> None:
+        """Reject a chart type the chart does not offer.
+
+        django-nvd3's ``load_chart`` passes the chart type to ``eval()``, so an
+        unchecked value would run as Python on the server.
+        """
+        chart_type = request.GET.get("select_box_chart_type")
+        if chart_type and chart_type not in dashboard_stats.get_allowed_chart_types():
+            raise InvalidChartParameter(f"Chart type {chart_type!r} is not offered by this chart.")
+
+    def check_chart_points(
+        self,
+        request: HttpRequest,
+        time_since: datetime,
+        time_until: datetime,
+        interval: Interval,
+    ) -> None:
+        """Keep a viewer from making the server build millions of time buckets."""
+        if has_full_chart_access(request.user):
+            return
+        points = (time_until - time_since).total_seconds() / APPROXIMATE_INTERVAL_SECONDS[interval]
+        if points > MAX_USER_CHART_POINTS:
+            raise InvalidChartParameter(
+                f"The chart would have too many points; shorten the time range "
+                f"or choose a longer interval than {interval.value}."
+            )
+
     def get_chart_series_data(
         self,
         request: HttpRequest,
@@ -148,6 +189,7 @@ class ChartDataMixin:
     ) -> Dict[str, Any]:
         self.check_operation_field(request, dashboard_stats)
         self.check_operation(request, dashboard_stats)
+        self.check_chart_type(request, dashboard_stats)
         configuration: Dict[str, Union[str, List[str]]] = {
             item: request.GET[item] for item in request.GET
         }
@@ -187,6 +229,7 @@ class ChartDataMixin:
 
         if time_since > time_until:
             raise InvalidChartParameter("Time since is greater than time until")
+        self.check_chart_points(request, time_since, time_until, selected_interval)
 
         if dashboard_stats.cache_values:
             get_time_series = dashboard_stats.get_multi_time_series_cached
@@ -215,6 +258,17 @@ class ChartDataMixin:
 
 class ChartDataView(ChartDataMixin, TemplateView):
     template_name = "admin_tools_stats/chart_data.html"
+    # served as HTML, series names from the database could inject markup
+    content_type = "application/javascript; charset=utf-8"
+
+    def render_to_response(self, context, **response_kwargs):
+        if self.request.GET.get("debug"):
+            # an HTML page lets django-debug-toolbar attach; the script is shown as text
+            script = render_to_string(self.template_name, context, self.request)
+            return HttpResponse(
+                format_html("<html><body><pre>{}</pre></body></html>", escape(script))
+            )
+        return super().render_to_response(context, **response_kwargs)
 
     def get_context_data(
         self, *args, interval: Optional[Interval] = None, graph_key=None, **kwargs
