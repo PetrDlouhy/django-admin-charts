@@ -22,7 +22,7 @@ from dateutil.rrule import DAILY, HOURLY, MONTHLY, WEEKLY, YEARLY, rrule
 from django.apps import apps
 from django.conf import settings
 from django.contrib.auth.models import AnonymousUser, User
-from django.core.cache import cache
+from django.core.cache import caches
 from django.core.exceptions import FieldError, ValidationError
 from django.core.validators import RegexValidator
 from django.db import DatabaseError, models
@@ -38,6 +38,11 @@ from django.utils.translation import gettext_lazy as _
 from multiselectfield import MultiSelectField
 
 from .aggregates import Median
+
+
+def get_charts_cache():
+    """The cache holding the dynamic criteria choices, ``ADMIN_CHARTS_CACHE`` alias."""
+    return caches[getattr(settings, "ADMIN_CHARTS_CACHE", "default")]
 
 
 def get_charts_timezone():
@@ -1166,10 +1171,13 @@ class CriteriaToStatsM2M(models.Model):
         # A per-instance version integer folded into the cache key. Bumping it
         # invalidates every cached argument combination at once, matching the
         # old delete_memoized(self._get_dynamic_choices) semantics.
-        return cache.get_or_set(f"admin_tools_stats:dyn_choices_ver:{self.pk}", 1, None)
+        return get_charts_cache().get_or_set(
+            f"admin_tools_stats:dyn_choices_ver:{self.pk}", 1, None
+        )
 
     def invalidate_dynamic_choices(self):
         key = f"admin_tools_stats:dyn_choices_ver:{self.pk}"
+        cache = get_charts_cache()
         try:
             cache.incr(key)
         except ValueError:  # key never set / expired - nothing to invalidate
@@ -1199,6 +1207,7 @@ class CriteriaToStatsM2M(models.Model):
             f"{self._dyn_choices_version()}:{args_digest}"
         )
         missing = object()
+        cache = get_charts_cache()
         cached = cache.get(cache_key, missing)
         if cached is not missing:  # cache a None result too, like memoize did
             return cached
