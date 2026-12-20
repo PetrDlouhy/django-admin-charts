@@ -1393,6 +1393,43 @@ class ModelTests(TestCase):
                 }
                 self.assertDictEqual(serie, testing_data)
 
+    @override_settings(
+        CACHES={
+            "default": {
+                "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
+                "LOCATION": "default-isolated",
+            },
+            "charts": {
+                "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
+                "LOCATION": "charts",
+            },
+        },
+        ADMIN_CHARTS_CACHE="charts",
+    )
+    def test_dynamic_choices_use_the_admin_charts_cache(self):
+        """An LRU-evicting default cache drops the weekly choices within hours;
+        ADMIN_CHARTS_CACHE moves them to a cache that keeps them."""
+        from django.core.cache import caches
+
+        m2m = baker.make(
+            "CriteriaToStatsM2M",
+            criteria=baker.make("DashboardStatsCriteria", dynamic_criteria_field_name="name"),
+            stats=baker.make(
+                "DashboardStats",
+                model_name="TestKid",
+                date_field_name="appointment",
+                model_app_name="demoproject",
+            ),
+            use_as="chart_filter",
+        )
+        baker.make("TestKid", name="Foo", appointment=date(2010, 10, 12))
+
+        self.assertIn("Foo", m2m.get_dynamic_choices())
+
+        self.assertEqual(list(caches["default"]._cache), [])
+        self.assertNotEqual(list(caches["charts"]._cache), [])
+        caches["charts"].clear()
+
     def test_stale_choices_serve_when_the_query_fails(self):
         """A choices query over a big table can exceed the statement timeout
         once its cached copy expires; the last successful result must keep

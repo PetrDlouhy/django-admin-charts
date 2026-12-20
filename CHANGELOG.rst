@@ -4,7 +4,10 @@ Changelog
 1.9.2 (unreleased)
 ------------------
 
-- Nothing changed yet.
+- **new ``ADMIN_CHARTS_CACHE`` setting** picks the cache alias holding the dynamic criteria
+  choices (``default`` if unset). On a ``default`` cache that evicts under memory pressure the
+  weekly choices, their stale fallback included, were gone within hours, so every chart form
+  recomputed its ``DISTINCT`` queries over the whole table.
 
 
 1.9.1 (2026-12-19)

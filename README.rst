@@ -180,6 +180,18 @@ Change ``DashboardCharts`` to ``DashboardChart`` in dashboard definition (this i
 
 Check any overridden template from ``admin_tools_stats`` or ``DashboardChart(s)`` class that might interfere with the changes.
 
+Cache for criteria choices
+----------------------------------------------------------
+
+The choices of a dynamic criteria are computed with a ``DISTINCT`` query over the chart's table
+and cached for a week. On a big table that query takes seconds, so the cache must keep them.
+If your ``default`` cache evicts keys under memory pressure (``allkeys-lru``), put the choices
+into another cache alias:
+
+.. code:: python
+
+   ADMIN_CHARTS_CACHE = 'admin_charts'  # any key of CACHES, 'default' if unset
+
 Configure javascript libraries
 ----------------------------------------------------------
 
