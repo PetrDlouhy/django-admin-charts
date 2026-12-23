@@ -1,8 +1,8 @@
 Changelog
 =========
 
-1.9.2 (unreleased)
-------------------
+1.10.0 (2026-12-23)
+-------------------
 
 - **new ``ADMIN_CHARTS_CACHE`` setting** picks the cache alias holding the dynamic criteria
   choices (``default`` if unset). On a ``default`` cache that evicts under memory pressure the
